@@ -25,7 +25,7 @@ Every jump click is measured in 240 Hz physics steps: the mod keeps a small ring
 
 ## How a click is measured
 
-1. **Recording.** While a normal attempt is running, the mod stores a snapshot of the real player after every physics step (position, vertical/horizontal motion, gamemode, ground state, speed, size, gravity modifier) in a 256-step ring buffer. The jump button's press/release timeline is tracked at the same time. Both keys that control P1 in single-player count; two-player mode is not measured.
+1. **Recording.** While a normal attempt is running, the mod stores a snapshot of the real player after every physics step (`PlayerObject::update`) (position, vertical/horizontal motion, gamemode, ground state, speed, size, gravity modifier) in a 256-step ring buffer. The jump button's press/release timeline is tracked at the same time from `GJBaseGameLayer::handleButton` and `PlayerObject::pushButton`/`releaseButton`, de-duplicated per step. Both keys that control P1 in single-player count; two-player mode is not measured.
 2. **Shadow world.** When a click becomes due, the mod collects the physics-relevant objects around the probe corridor from the level (solids, hazards, and "interactive blockers" such as portals, pads, rings or slopes). Purely visual objects and triggers are ignored. The collection is capped at 768 objects; if the area is denser than that, the click is treated as unmeasurable.
 3. **Offsets.** For offset `d` the original click is removed from the input timeline and re-inserted `d` steps earlier/later, starting from the real player state just before the shifted click first acts. The shadow then advances in 240 Hz steps to a fixed end step `press + 24 + 112`, i.e. up to ~0.47 s after the shifted click.
 4. **Survival.** An offset *survives* if the shadow does not touch a hazard, does not hit the side or underside of a solid, and does not come near an interactive object (portals, pads, rings, slopes, unknown interactive types) before the end step.
@@ -71,6 +71,7 @@ This is the same fail-safe convention used by other frame window counters: no me
 | Reset counters | On New Attempt | `On Death`: clear when `destroyPlayer` fires. `On New Attempt`: clear each time `resetLevel` runs. `Never`: keep counters across attempts (entering a level or using the reset hotkey/button still clears them). |
 | Reset counters hotkey | F9 | Gameplay keybind that clears all counters and discards pending clicks. |
 | Reset counters now | button | Settings button that clears all counters immediately. |
+| Show debug info | on | Small troubleshooting counters at the bottom-right (`hb`, `pb`, `st`, `ck`, `ok`, `fb`, `rj`, `btn`, `p`). Safe to turn off. |
 
 Entering another level always starts with fresh counters.
 

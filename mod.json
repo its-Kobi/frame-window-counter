@@ -8,7 +8,7 @@
 	},
 	"id": "itskobi.framewindowcounter",
 	"name": "Frame Window Counter",
-	"version": "v1.0.0",
+	"version": "v1.1.0",
 	"developer": "itsmek0bi21",
 	"description": "Nan GD-style frame window tally overlay for PlayLayer: per-click frame window buckets, tight-window click percentage and average window.",
 	"tags": [
@@ -67,6 +67,12 @@
 			"default": true,
 			"name": "Show bottom lines",
 			"description": "Show the two white lines at the bottom-left: the percentage of clicks in the tightest windows (0-1 and 2 frames) and the average frame window."
+		},
+		"debug-info": {
+			"type": "bool",
+			"default": true,
+			"name": "Show debug info",
+			"description": "Shows small internal probe counters at the bottom-right of the screen (hb/pb/st/ck/ok/fb/rj/btn/p). Useful for troubleshooting; safe to turn off."
 		},
 		"counters-title": {
 			"type": "title",

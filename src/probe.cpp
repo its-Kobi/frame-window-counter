@@ -5,6 +5,7 @@
 #include <Geode/binding/LevelSettingsObject.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 #include <Geode/binding/PlayerObject.hpp>
+#include <Geode/loader/Log.hpp>
 #include <Geode/loader/Mod.hpp>
 
 #include <algorithm>
@@ -119,12 +120,21 @@ struct State {
 	PlayLayer* layer = nullptr;
 	Frame ring[kRingSize];
 	int stepsDone = 0; // number of completed physics steps in this attempt
-	int curStep = 0;   // index of the step currently inside processCommands
-	bool inStep = false;
 	bool attemptDead = false;
-	bool src[2] = {false, false}; // held jump-button sources: [0] = P2 key, [1] = P1 key
+	bool src[2] = {false, false}; // held jump-button sources as seen through handleButton
 	std::vector<Click> clicks;    // click intervals of this attempt (bounded, see pruneClicks)
 	Stats stats;
+
+	// Diagnostics (never reset by counter resets so they stay visible).
+	int dbgHandleButtons = 0;
+	int dbgPushButtons = 0;
+	int dbgSteps = 0;
+	int dbgClicks = 0;
+	int dbgMeasured = 0;
+	int dbgFallback = 0;
+	int dbgRejected = 0;
+	int dbgLastButton = -1;
+	int dbgLogs = 0;
 };
 
 State& state() {
@@ -135,10 +145,6 @@ State& state() {
 // ---------------------------------------------------------------------------
 // Small helpers
 // ---------------------------------------------------------------------------
-
-Frame const& frameAt(int step) {
-	return state().ring[step & kRingMask];
-}
 
 std::string resetModeSetting() {
 	auto mod = Mod::get();
@@ -182,9 +188,11 @@ void discardPending() {
 
 // Counts every pending click as an unmeasurable 1-step window (bucket "0-1").
 void flushPendingAsFallback() {
-	for (Click& c : state().clicks) {
+	auto& s = state();
+	for (Click& c : s.clicks) {
 		if (c.done) continue;
 		c.done = true;
+		++s.dbgFallback;
 		addWindow(1);
 	}
 }
@@ -192,8 +200,8 @@ void flushPendingAsFallback() {
 bool canRecord(PlayLayer* pl) {
 	auto& s = state();
 	if (!pl || pl != s.layer || s.attemptDead) return false;
-	if (pl->m_isEditor || !pl->m_started || pl->m_isPaused) return false;
-	if (pl->m_playerDied || pl->m_levelEndAnimationStarted) return false;
+	if (pl->m_isEditor || pl->m_isPaused) return false;
+	if (pl->m_levelEndAnimationStarted) return false;
 	if (!pl->m_player1 || pl->m_player1->m_isDead) return false;
 	if (pl->m_levelSettings && pl->m_levelSettings->m_twoPlayerMode) return false;
 	return true;
@@ -234,6 +242,60 @@ void captureFrame(PlayLayer* pl, int step) {
 		}
 	}
 	s.ring[step & kRingMask] = f;
+}
+
+// ---------------------------------------------------------------------------
+// Clicks
+// ---------------------------------------------------------------------------
+
+void enforcePendingCap();
+
+void recordPress(PlayLayer* pl) {
+	auto& s = state();
+	if (!canRecord(pl)) {
+		++s.dbgRejected;
+		if (s.dbgLogs < 16) {
+			++s.dbgLogs;
+			log::info("fwc: press rejected (editor={} paused={} endAnim={} p1={} dead={} twoP={} attemptDead={})",
+				pl ? pl->m_isEditor : false, pl ? pl->m_isPaused : false,
+				pl ? pl->m_levelEndAnimationStarted : false, pl && pl->m_player1 != nullptr,
+				pl && pl->m_player1 ? pl->m_player1->m_isDead : false,
+				pl && pl->m_levelSettings ? pl->m_levelSettings->m_twoPlayerMode : false, s.attemptDead);
+		}
+		return;
+	}
+
+	const int step = s.stepsDone + 1;
+
+	// De-duplicate: handleButton and pushButton both report the same physical
+	// press during the same step.
+	for (auto it = s.clicks.rbegin(); it != s.clicks.rend(); ++it) {
+		if (it->releaseStep >= kInfRelease / 2) {
+			if (it->pressStep == step) return;
+			break;
+		}
+	}
+
+	Click c;
+	c.pressStep = step;
+	s.clicks.push_back(c);
+	++s.dbgClicks;
+	if (s.dbgLogs < 16) {
+		++s.dbgLogs;
+		log::info("fwc: click #{} recorded at step {} (stepsDone={})", s.dbgClicks, step, s.stepsDone);
+	}
+	enforcePendingCap();
+}
+
+void closeRelease() {
+	auto& s = state();
+	const int step = s.stepsDone + 1;
+	for (auto it = s.clicks.rbegin(); it != s.clicks.rend(); ++it) {
+		if (it->releaseStep >= kInfRelease / 2) {
+			it->releaseStep = std::max(step, it->pressStep + 1);
+			break;
+		}
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -454,15 +516,21 @@ bool frameConsistent(int spanStart, int spanEnd, int& modeOut) {
 
 // Measures one click. Returns the window in steps (1..49), or 0 when the click
 // cannot be measured safely and should be counted as a 1-step window.
-int measureClick(PlayLayer* pl, Click const& target) {
+int measureClick(PlayLayer* pl, Click const& target, char const*& why) {
 	auto& s = state();
 	const int p = target.pressStep;
 	const int spanStart = p - kMaxOffset - 1; // p - 25
 	const int spanEnd = p + kEndAhead;        // p + 136
-	if (spanStart < 0 || s.stepsDone < spanEnd) return 0;
+	if (p < 0 || spanStart < 0 || s.stepsDone < spanEnd) {
+		why = "span-missing";
+		return 0;
+	}
 
 	int mode = 0;
-	if (!frameConsistent(spanStart, spanEnd, mode)) return 0;
+	if (!frameConsistent(spanStart, spanEnd, mode)) {
+		why = "frames-inconsistent";
+		return 0;
+	}
 
 	// Held state caused by every *other* click in the probe span.
 	std::array<std::uint8_t, kSpanLen> others{};
@@ -489,7 +557,10 @@ int measureClick(PlayLayer* pl, Click const& target) {
 	const double yMax = fClick.y + 460.0;
 
 	World w;
-	if (!buildWorld(pl, xMin, xMax, yMin, yMax, w)) return 0;
+	if (!buildWorld(pl, xMin, xMax, yMin, yMax, w)) {
+		why = "world-too-dense";
+		return 0;
+	}
 
 	double hw = 0.0;
 	double hh = 0.0;
@@ -536,7 +607,10 @@ int measureClick(PlayLayer* pl, Click const& target) {
 
 	// The real timing must be reproducible by the shadow; otherwise the click
 	// is unmeasurable (e.g. it used a ring/pad, a slope, a portal, ...).
-	if (!survives(0)) return 0;
+	if (!survives(0)) {
+		why = "baseline-failed";
+		return 0;
+	}
 
 	int left = 0;
 	int right = 0;
@@ -548,6 +622,7 @@ int measureClick(PlayLayer* pl, Click const& target) {
 		if (!survives(k)) break;
 		++right;
 	}
+	why = "ok";
 	return 1 + left + right;
 }
 
@@ -583,6 +658,7 @@ void enforcePendingCap() {
 		if (c.done) continue;
 		// Too many clicks waiting (turbo / macro spam): settle the oldest as a 1-step fallback.
 		c.done = true;
+		++s.dbgFallback;
 		addWindow(1);
 		--pending;
 	}
@@ -594,9 +670,20 @@ void processPending(PlayLayer* pl) {
 		Click& c = s.clicks[i];
 		if (c.done) continue;
 		if (s.stepsDone < c.pressStep + kEndAhead) continue;
-		const int window = measureClick(pl, c);
+		char const* why = "?";
+		const int window = measureClick(pl, c, why);
 		c.done = true;
-		addWindow(window > 0 ? window : 1);
+		if (window > 0) {
+			++s.dbgMeasured;
+			addWindow(window);
+		} else {
+			++s.dbgFallback;
+			addWindow(1);
+		}
+		if (s.dbgLogs < 24) {
+			++s.dbgLogs;
+			log::info("fwc: click at step {} resolved: window={} ({})", c.pressStep, window > 0 ? window : 1, why);
+		}
 		// One click (at most 49 bounded shadow runs) per physics step keeps the cost spread out.
 		break;
 	}
@@ -618,6 +705,20 @@ Stats const& stats() {
 	return state().stats;
 }
 
+DebugInfo debugInfo() {
+	auto& s = state();
+	DebugInfo d;
+	d.handleButtons = s.dbgHandleButtons;
+	d.pushButtons = s.dbgPushButtons;
+	d.steps = s.dbgSteps;
+	d.clicks = s.dbgClicks;
+	d.measured = s.dbgMeasured;
+	d.fallback = s.dbgFallback;
+	d.rejected = s.dbgRejected;
+	d.lastButton = s.dbgLastButton;
+	return d;
+}
+
 int pendingCount() {
 	int n = 0;
 	for (Click const& c : state().clicks) {
@@ -635,8 +736,6 @@ void prepareLevel(PlayLayer* layer) {
 	auto& s = state();
 	s.layer = layer;
 	s.stepsDone = 0;
-	s.curStep = 0;
-	s.inStep = false;
 	s.attemptDead = false;
 	s.src[0] = false;
 	s.src[1] = false;
@@ -649,14 +748,13 @@ void onLevelReady(PlayLayer* layer) {
 	if (layer != s.layer) return;
 	clearStats();
 	s.stepsDone = 0;
-	s.curStep = 0;
-	s.inStep = false;
 	s.attemptDead = false;
 	s.src[0] = false;
 	s.src[1] = false;
 	s.clicks.clear();
 	for (Frame& f : s.ring) f = Frame{};
 	captureFrame(layer, 0);
+	log::info("fwc: level ready");
 }
 
 void onLevelInitFailed(PlayLayer* layer) {
@@ -665,8 +763,6 @@ void onLevelInitFailed(PlayLayer* layer) {
 	s.layer = nullptr;
 	s.clicks.clear();
 	s.stepsDone = 0;
-	s.curStep = 0;
-	s.inStep = false;
 	s.attemptDead = false;
 	for (Frame& f : s.ring) f = Frame{};
 }
@@ -694,8 +790,6 @@ void onResetLevel(PlayLayer* layer) {
 
 	// Fresh timeline for the new attempt (or checkpoint respawn).
 	s.stepsDone = 0;
-	s.curStep = 0;
-	s.inStep = false;
 	s.attemptDead = false;
 	s.src[0] = false;
 	s.src[1] = false;
@@ -719,6 +813,8 @@ void onDestroyPlayer(PlayLayer* layer, PlayerObject* player) {
 void onButton(GJBaseGameLayer* layer, bool down, int button, bool isPlayer1) {
 	auto& s = state();
 	if (!isActive(layer)) return;
+	++s.dbgHandleButtons;
+	s.dbgLastButton = button;
 	if (button != 1) return; // only the jump button
 
 	const int src = isPlayer1 ? 1 : 0;
@@ -727,44 +823,48 @@ void onButton(GJBaseGameLayer* layer, bool down, int button, bool isPlayer1) {
 	const bool after = s.src[0] || s.src[1];
 	if (before == after) return;
 
-	PlayLayer* pl = s.layer;
 	if (after) {
 		// Press edge: in single-player both keys drive P1, so either source starts a click.
-		if (!canRecord(pl)) return;
-		Click c;
-		c.pressStep = s.inStep ? s.curStep : s.stepsDone + 1;
-		s.clicks.push_back(c);
-		enforcePendingCap();
+		recordPress(s.layer);
 	} else {
 		// Release edge: close the newest still-open click.
-		const int releaseStep = s.inStep ? s.curStep : s.stepsDone + 1;
-		for (auto it = s.clicks.rbegin(); it != s.clicks.rend(); ++it) {
-			if (it->releaseStep >= kInfRelease / 2) {
-				it->releaseStep = std::max(releaseStep, it->pressStep + 1);
-				break;
-			}
-		}
+		closeRelease();
 	}
 	pruneClicks();
 }
 
-bool beforeStep(GJBaseGameLayer* layer) {
+void onPlayerButton(PlayerObject* player, int button, bool down) {
 	auto& s = state();
-	if (!isActive(layer)) return false;
-	s.curStep = s.stepsDone + 1;
-	s.inStep = true;
-	return true;
+	PlayLayer* pl = s.layer;
+	if (!pl || player != pl->m_player1) return;
+	++s.dbgPushButtons;
+	if (button != 1) return;
+	if (down) {
+		recordPress(pl);
+	} else {
+		closeRelease();
+	}
+	pruneClicks();
 }
 
-void afterStep(GJBaseGameLayer* layer) {
+void onPlayerUpdate(PlayerObject* player) {
 	auto& s = state();
-	if (!isActive(layer)) return;
-	if (s.inStep) {
-		s.stepsDone = s.curStep;
-		s.inStep = false;
+	PlayLayer* pl = s.layer;
+	if (!pl || player != pl->m_player1) return;
+	if (pl->m_isEditor || pl->m_isPaused || pl->m_levelEndAnimationStarted) return;
+	if (s.attemptDead || player->m_isDead) return;
+
+	++s.stepsDone;
+	++s.dbgSteps;
+	captureFrame(pl, s.stepsDone);
+	processPending(pl);
+
+	if (s.stepsDone % 240 == 0 && s.dbgLogs < 40) {
+		++s.dbgLogs;
+		log::info("fwc: 240 steps (total {}), clicks={} pending={} measured={} fallback={} rejected={} hb={} pb={}",
+			s.dbgSteps, s.dbgClicks, pendingCount(), s.dbgMeasured, s.dbgFallback, s.dbgRejected,
+			s.dbgHandleButtons, s.dbgPushButtons);
 	}
-	captureFrame(s.layer, s.stepsDone);
-	processPending(s.layer);
 }
 
 } // namespace fwc

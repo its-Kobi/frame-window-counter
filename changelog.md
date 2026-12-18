@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.1.0
+
+- Reworked click and step tracking: physics steps are now counted from `PlayerObject::update` (one call per 240 Hz step, not per rendered frame), and jump presses/releases are observed through both `GJBaseGameLayer::handleButton` and `PlayerObject::pushButton`/`releaseButton` (de-duplicated per step). Fixes the counter staying at zero.
+- The overlay text now refreshes on every `postUpdate` (only rewriting labels whose text actually changed) instead of relying on a revision counter, so the display can no longer freeze.
+- Presses are no longer silently dropped while the level is already running (`m_started` check removed); death detection uses the probe's own `destroyPlayer` flag.
+- Added a `Show debug info` setting (default on for this build) that shows live probe counters at the bottom-right of the screen: `hb` handleButton calls, `pb` push/release calls, `st` physics steps, `ck` clicks recorded, `ok` measured clicks, `fb` fallback clicks, `rj` rejected presses, `btn` last button id, `p` pending clicks.
+- Added diagnostic logging under the `fwc:` prefix and clearer measurement-failure reasons.
+
 ## v1.0.0
 
 - Initial release for Geometry Dash 2.2091 (Geode v6.1.0).

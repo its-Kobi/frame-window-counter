@@ -5,11 +5,13 @@
 #include <Geode/loader/SettingV3.hpp>
 #include <Geode/modify/GJBaseGameLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
+#include <Geode/modify/PlayerObject.hpp>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
 using namespace geode::prelude;
 
@@ -52,6 +54,13 @@ Corner parseCorner(std::string const& value) {
 	return Corner::TopLeft;
 }
 
+void setLabelText(cocos2d::CCLabelBMFont* label, std::string& cache, char const* text) {
+	if (!label) return;
+	if (cache == text) return;
+	cache = text;
+	label->setString(text);
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -64,14 +73,13 @@ class $modify(FWCPlayLayer, PlayLayer) {
 		CCLabelBMFont* countLabel[kRows] = {};
 		CCLabelBMFont* tightLine = nullptr;
 		CCLabelBMFont* avgLine = nullptr;
+		CCLabelBMFont* debugLine = nullptr;
 
-		std::uint32_t lastRevision = 0xFFFFFFFFu;
-		bool styleValid = false;
-		bool lastShow = false;
-		bool lastLines = false;
-		float lastScale = -1.f;
-		int lastOpacity = -1;
-		int lastCorner = -1;
+		// Last text written to each label, so setString only runs on change.
+		std::string rowText[kRows];
+		std::string tightText;
+		std::string avgText;
+		std::string debugText;
 	};
 
 	bool init(GJGameLevel* level, bool dontCreateObjects) {
@@ -140,6 +148,15 @@ class $modify(FWCPlayLayer, PlayLayer) {
 			this->addChild(avg, 1000);
 		}
 		f->avgLine = avg;
+
+		auto dbg = CCLabelBMFont::create("fwc", "bigFont.fnt");
+		if (dbg) {
+			dbg->setAnchorPoint({1.f, 0.f});
+			dbg->setColor({170, 220, 255});
+			dbg->setID("fwc-debug-line");
+			this->addChild(dbg, 1000);
+		}
+		f->debugLine = dbg;
 	}
 
 	void refreshOverlay() {
@@ -149,6 +166,7 @@ class $modify(FWCPlayLayer, PlayLayer) {
 
 		const bool show = mod->getSettingValue<bool>("show-overlay");
 		const bool showLines = mod->getSettingValue<bool>("show-bottom-lines");
+		const bool showDebug = mod->getSettingValue<bool>("debug-info");
 		const auto scaleSetting = mod->getSettingValue<double>("overlay-scale");
 		const auto opacitySetting = mod->getSettingValue<int64_t>("overlay-opacity");
 		const std::string position = mod->getSettingValue<std::string>("overlay-position");
@@ -156,19 +174,6 @@ class $modify(FWCPlayLayer, PlayLayer) {
 		const float scale = std::clamp(static_cast<float>(scaleSetting), 0.2f, 3.0f);
 		const int opacity = static_cast<int>(std::clamp<int64_t>(opacitySetting, 0, 255));
 		const Corner corner = parseCorner(position);
-		const int cornerInt = static_cast<int>(corner);
-
-		const bool styleChanged = !f->styleValid || f->lastShow != show || f->lastLines != showLines ||
-			f->lastScale != scale || f->lastOpacity != opacity || f->lastCorner != cornerInt;
-		if (styleChanged) {
-			f->styleValid = true;
-			f->lastShow = show;
-			f->lastLines = showLines;
-			f->lastScale = scale;
-			f->lastOpacity = opacity;
-			f->lastCorner = cornerInt;
-			f->lastRevision = 0xFFFFFFFFu; // force the text to be rebuilt as well
-		}
 
 		const auto win = CCDirector::get()->getWinSize();
 		const float margin = 12.f;
@@ -220,16 +225,12 @@ class $modify(FWCPlayLayer, PlayLayer) {
 			avg->setVisible(show && showLines);
 		}
 
+		// ---- counters (refreshed every frame, text only rewritten on change) ----
 		const fwc::Stats& stats = fwc::stats();
-		if (f->lastRevision == stats.revision) return;
-		f->lastRevision = stats.revision;
-
-		char buf[64];
+		char buf[96];
 		for (int i = 0; i < kRows; ++i) {
-			auto cnt = f->countLabel[i];
-			if (!cnt) continue;
 			std::snprintf(buf, sizeof(buf), "%d", stats.buckets[i]);
-			cnt->setString(buf);
+			setLabelText(f->countLabel[i], f->rowText[i], buf);
 		}
 
 		const double total = static_cast<double>(stats.total);
@@ -239,19 +240,28 @@ class $modify(FWCPlayLayer, PlayLayer) {
 		const double avgWindow = stats.total > 0
 			? static_cast<double>(stats.sumWindows) / total
 			: 0.0;
-		if (auto tight = f->tightLine) {
-			std::snprintf(buf, sizeof(buf), "Tight clicks: %.2f%%", tightPct);
-			tight->setString(buf);
-		}
-		if (auto avg = f->avgLine) {
-			std::snprintf(buf, sizeof(buf), "Average window: %.2f", avgWindow);
-			avg->setString(buf);
+		std::snprintf(buf, sizeof(buf), "Tight clicks: %.2f%%", tightPct);
+		setLabelText(f->tightLine, f->tightText, buf);
+		std::snprintf(buf, sizeof(buf), "Average window: %.2f", avgWindow);
+		setLabelText(f->avgLine, f->avgText, buf);
+
+		if (auto dbg = f->debugLine) {
+			dbg->setVisible(show && showDebug);
+			if (show && showDebug) {
+				const fwc::DebugInfo d = fwc::debugInfo();
+				dbg->setScale(0.3f);
+				dbg->setPosition({win.width - 8.f, 6.f});
+				std::snprintf(buf, sizeof(buf), "fwc hb=%d pb=%d st=%d ck=%d ok=%d fb=%d rj=%d btn=%d p=%d",
+					d.handleButtons, d.pushButtons, d.steps, d.clicks, d.measured, d.fallback,
+					d.rejected, d.lastButton, fwc::pendingCount());
+				setLabelText(dbg, f->debugText, buf);
+			}
 		}
 	}
 };
 
 // ---------------------------------------------------------------------------
-// GJBaseGameLayer: per-step and input hooks
+// GJBaseGameLayer: input hook (vanilla / CBF input path)
 // ---------------------------------------------------------------------------
 
 class $modify(FWCBaseLayer, GJBaseGameLayer) {
@@ -259,11 +269,28 @@ class $modify(FWCBaseLayer, GJBaseGameLayer) {
 		fwc::onButton(this, down, button, isPlayer1);
 		GJBaseGameLayer::handleButton(down, button, isPlayer1);
 	}
+};
 
-	void processCommands(float dt, bool isHalfTick, bool isLastTick) {
-		const bool tracked = fwc::beforeStep(this);
-		GJBaseGameLayer::processCommands(dt, isHalfTick, isLastTick);
-		if (tracked) fwc::afterStep(this);
+// ---------------------------------------------------------------------------
+// PlayerObject: authoritative input + one update per physics step
+// ---------------------------------------------------------------------------
+
+class $modify(FWCPlayerObject, PlayerObject) {
+	bool pushButton(PlayerButton button) {
+		const bool accepted = PlayerObject::pushButton(button);
+		if (accepted) fwc::onPlayerButton(this, static_cast<int>(button), true);
+		return accepted;
+	}
+
+	bool releaseButton(PlayerButton button) {
+		const bool accepted = PlayerObject::releaseButton(button);
+		fwc::onPlayerButton(this, static_cast<int>(button), false);
+		return accepted;
+	}
+
+	void update(float dt) {
+		PlayerObject::update(dt);
+		fwc::onPlayerUpdate(this);
 	}
 };
 
