@@ -1,0 +1,98 @@
+{
+	"geode": "v6.1.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "itskobi.framewindowcounter",
+	"name": "Frame Window Counter",
+	"version": "v1.0.0",
+	"developer": "itsmek0bi21",
+	"description": "Nan GD-style frame window tally overlay for PlayLayer: per-click frame window buckets, tight-window click percentage and average window.",
+	"tags": [
+		"gameplay",
+		"utility"
+	],
+	"links": {
+		"source": "https://github.com/its-Kobi/frame-window-counter"
+	},
+	"settings": {
+		"overlay-title": {
+			"type": "title",
+			"name": "Overlay"
+		},
+		"show-overlay": {
+			"type": "bool",
+			"default": true,
+			"name": "Show overlay",
+			"description": "Master switch for the frame window overlay and the two bottom lines."
+		},
+		"overlay-position": {
+			"type": "string",
+			"default": "Top Left",
+			"one-of": ["Top Left", "Top Right", "Bottom Left", "Bottom Right"],
+			"name": "Overlay position",
+			"description": "Corner of the screen where the bucket list is drawn. The bottom lines always sit at the bottom-left."
+		},
+		"overlay-scale": {
+			"type": "float",
+			"default": 0.7,
+			"min": 0.3,
+			"max": 1.6,
+			"control": {
+				"arrow-step": 0.05,
+				"slider": true,
+				"slider-step": 0.05
+			},
+			"name": "Overlay scale",
+			"description": "Size of the overlay text."
+		},
+		"overlay-opacity": {
+			"type": "int",
+			"default": 255,
+			"min": 40,
+			"max": 255,
+			"control": {
+				"arrow-step": 5,
+				"slider": true,
+				"slider-step": 5
+			},
+			"name": "Overlay opacity",
+			"description": "Opacity of the overlay text (40-255)."
+		},
+		"show-bottom-lines": {
+			"type": "bool",
+			"default": true,
+			"name": "Show bottom lines",
+			"description": "Show the two white lines at the bottom-left: the percentage of clicks in the tightest windows (0-1 and 2 frames) and the average frame window."
+		},
+		"counters-title": {
+			"type": "title",
+			"name": "Counters"
+		},
+		"reset-mode": {
+			"type": "string",
+			"default": "On New Attempt",
+			"one-of": ["On Death", "On New Attempt", "Never"],
+			"name": "Reset counters",
+			"description": "When the counters reset: when the player dies, when a new attempt starts, or never (counters carry over between attempts and are only cleared when entering a level or when using the reset hotkey/button)."
+		},
+		"reset-keybind": {
+			"type": "keybind",
+			"default": "F9",
+			"category": "gameplay",
+			"name": "Reset counters hotkey",
+			"description": "Press while playing to clear all counters. Clicks still waiting to be measured are discarded."
+		},
+		"reset-counters-button": {
+			"type": "button",
+			"name": "Reset counters now",
+			"description": "Clears all counters immediately. Clicks still waiting to be measured are discarded.",
+			"buttons": {
+				"reset": "Reset counters"
+			}
+		}
+	}
+}

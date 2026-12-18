@@ -1,0 +1,21 @@
+# Build directories
+build/
+build-*/
+cmake-build-*/
+out/
+
+# Downloaded CI artifacts
+output/
+
+# IDE / editor
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+CMakeUserPresets.json
+
+# OS junk
+Thumbs.db
+desktop.ini
+.DS_Store
