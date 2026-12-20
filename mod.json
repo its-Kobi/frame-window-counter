@@ -8,7 +8,7 @@
 	},
 	"id": "itskobi.framewindowcounter",
 	"name": "Frame Window Counter",
-	"version": "v1.1.0",
+	"version": "v1.2.0",
 	"developer": "itsmek0bi21",
 	"description": "Nan GD-style frame window tally overlay for PlayLayer: per-click frame window buckets, tight-window click percentage and average window.",
 	"tags": [
@@ -84,6 +84,13 @@
 			"one-of": ["On Death", "On New Attempt", "Never"],
 			"name": "Reset counters",
 			"description": "When the counters reset: when the player dies, when a new attempt starts, or never (counters carry over between attempts and are only cleared when entering a level or when using the reset hotkey/button)."
+		},
+		"toggle-overlay-keybind": {
+			"type": "keybind",
+			"default": "Right Shift",
+			"category": "gameplay",
+			"name": "Toggle overlay hotkey",
+			"description": "Press Right Shift while playing to show or hide the frame-window counter."
 		},
 		"reset-keybind": {
 			"type": "keybind",

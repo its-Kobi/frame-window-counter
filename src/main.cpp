@@ -17,6 +17,8 @@ using namespace geode::prelude;
 
 namespace {
 
+bool g_overlayVisible = true;
+
 constexpr int kRows = fwc::kBucketCount; // 9
 
 char const* kRowNames[kRows] = {
@@ -164,7 +166,7 @@ class $modify(FWCPlayLayer, PlayLayer) {
 		auto mod = Mod::get();
 		if (!mod) return;
 
-		const bool show = mod->getSettingValue<bool>("show-overlay");
+		const bool show = mod->getSettingValue<bool>("show-overlay") && g_overlayVisible;
 		const bool showLines = mod->getSettingValue<bool>("show-bottom-lines");
 		const bool showDebug = mod->getSettingValue<bool>("debug-info");
 		const auto scaleSetting = mod->getSettingValue<double>("overlay-scale");
@@ -299,6 +301,12 @@ class $modify(FWCPlayerObject, PlayerObject) {
 // ---------------------------------------------------------------------------
 
 $on_mod(Loaded) {
+	listenForKeybindSettingPresses("toggle-overlay-keybind", [](Keybind const&, bool down, bool repeat, double) {
+		if (down && !repeat) {
+			g_overlayVisible = !g_overlayVisible;
+		}
+	});
+
 	listenForKeybindSettingPresses("reset-keybind", [](Keybind const&, bool down, bool repeat, double) {
 		if (down && !repeat) {
 			fwc::resetCounters();

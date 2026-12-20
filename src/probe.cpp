@@ -29,7 +29,7 @@ namespace {
 constexpr int kRingSize = 256;                        // power of two, >= 25 + 136 + margin
 constexpr int kRingMask = kRingSize - 1;
 constexpr int kMaxOffset = 24;                        // offsets tested on each side (240 Hz physics steps)
-constexpr int kHorizon = 112;                         // steps simulated after a shifted click (~0.47 s)
+constexpr int kHorizon = 24;                          // steps simulated after a shifted click (~0.10 s); keeps short hard-level attempts countable
 constexpr int kEndAhead = kMaxOffset + kHorizon;      // 136: evaluation starts once this step exists
 constexpr int kSpanLen = kMaxOffset + 1 + kEndAhead + 1; // steps [p - 25, p + 136] -> 162 entries
 constexpr int kInfRelease = 1 << 28;
