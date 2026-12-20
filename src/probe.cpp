@@ -2,6 +2,7 @@
 
 #include <Geode/binding/GJBaseGameLayer.hpp>
 #include <Geode/binding/GameObject.hpp>
+#include <Geode/binding/FMODAudioEngine.hpp>
 #include <Geode/binding/LevelSettingsObject.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 #include <Geode/binding/PlayerObject.hpp>
@@ -177,6 +178,14 @@ void addWindow(int window) {
 	s.stats.total += 1;
 	s.stats.sumWindows += window;
 	++s.stats.revision;
+
+	// A distinct pitch per bucket makes tight clicks audibly distinguishable
+	// without shipping external audio assets. Respect the in-mod sound toggle.
+	auto mod = Mod::get();
+	if (mod && mod->getSettingValue<bool>("perfect-sounds")) {
+		static constexpr float pitches[kBucketCount] = {1.55f, 1.4f, 1.27f, 1.16f, 1.06f, 0.98f, 0.9f, 0.82f, 0.74f};
+		FMODAudioEngine::sharedEngine()->playEffect("clickButton.ogg", pitches[bucket], 1.f, 0.65f);
+	}
 }
 
 // Marks every pending click as done without counting it.

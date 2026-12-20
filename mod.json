@@ -8,7 +8,7 @@
 	},
 	"id": "itskobi.framewindowcounter",
 	"name": "Frame Window Counter",
-	"version": "v1.2.0",
+	"version": "v1.3.0",
 	"developer": "itsmek0bi21",
 	"description": "Nan GD-style frame window tally overlay for PlayLayer: per-click frame window buckets, tight-window click percentage and average window.",
 	"tags": [
@@ -62,6 +62,12 @@
 			"name": "Overlay opacity",
 			"description": "Opacity of the overlay text (40-255)."
 		},
+		"perfect-sounds": {
+			"type": "bool",
+			"default": true,
+			"name": "Perfect-window sounds",
+			"description": "Play a distinct pitched click sound for each of the nine frame-window buckets. Also toggleable from the Right Shift in-game panel."
+		},
 		"show-bottom-lines": {
 			"type": "bool",
 			"default": true,
@@ -90,7 +96,7 @@
 			"default": "Right Shift",
 			"category": "gameplay",
 			"name": "Toggle overlay hotkey",
-			"description": "Press Right Shift while playing to show or hide the frame-window counter."
+			"description": "Press Right Shift during a level to open the custom counter controls."
 		},
 		"reset-keybind": {
 			"type": "keybind",

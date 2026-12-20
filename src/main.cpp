@@ -19,6 +19,28 @@ namespace {
 
 bool g_overlayVisible = true;
 
+void showCounterSettings() {
+	auto mod = Mod::get();
+	if (!mod) return;
+	const bool sounds = mod->getSettingValue<bool>("perfect-sounds");
+	const std::string message = fmt::format(
+		"Overlay: {}\nPerfect-window sounds: {}\n\nChoose an action below. Position, scale, and opacity are available in the mod's Geode settings.",
+		g_overlayVisible ? "Visible" : "Hidden", sounds ? "On" : "Off");
+	createQuickPopup("Frame Window Counter", message,
+		fmt::format("Sounds: {}", sounds ? "On" : "Off"),
+		fmt::format("Overlay: {}", g_overlayVisible ? "On" : "Off"),
+		[](auto, bool secondButton) {
+			auto mod = Mod::get();
+			if (!mod) return;
+			if (secondButton) {
+				g_overlayVisible = !g_overlayVisible;
+			} else {
+				const bool current = mod->getSettingValue<bool>("perfect-sounds");
+				mod->setSettingValue("perfect-sounds", !current);
+			}
+		});
+}
+
 constexpr int kRows = fwc::kBucketCount; // 9
 
 char const* kRowNames[kRows] = {
@@ -302,9 +324,7 @@ class $modify(FWCPlayerObject, PlayerObject) {
 
 $on_mod(Loaded) {
 	listenForKeybindSettingPresses("toggle-overlay-keybind", [](Keybind const&, bool down, bool repeat, double) {
-		if (down && !repeat) {
-			g_overlayVisible = !g_overlayVisible;
-		}
+		if (down && !repeat) showCounterSettings();
 	});
 
 	listenForKeybindSettingPresses("reset-keybind", [](Keybind const&, bool down, bool repeat, double) {
