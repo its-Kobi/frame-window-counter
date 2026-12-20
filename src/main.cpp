@@ -18,6 +18,7 @@ using namespace geode::prelude;
 namespace {
 
 bool g_overlayVisible = true;
+bool g_rightShiftDown = false;
 
 void showCounterSettings() {
 	auto mod = Mod::get();
@@ -323,9 +324,16 @@ class $modify(FWCPlayerObject, PlayerObject) {
 // ---------------------------------------------------------------------------
 
 $on_mod(Loaded) {
-	listenForKeybindSettingPresses("toggle-overlay-keybind", [](Keybind const&, bool down, bool repeat, double) {
-		if (down && !repeat) showCounterSettings();
-	});
+	KeyboardInputEvent().listen([](cocos2d::enumKeyCodes key, KeyboardInputData& data) {
+		if (key != cocos2d::KEY_RightShift) return ListenerResult::Propagate;
+		if (data.action == KeyboardInputData::Action::Press && !g_rightShiftDown) {
+			g_rightShiftDown = true;
+			showCounterSettings();
+		} else if (data.action == KeyboardInputData::Action::Release) {
+			g_rightShiftDown = false;
+		}
+		return ListenerResult::Propagate;
+	}).leak();
 
 	listenForKeybindSettingPresses("reset-keybind", [](Keybind const&, bool down, bool repeat, double) {
 		if (down && !repeat) {

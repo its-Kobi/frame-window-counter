@@ -122,7 +122,7 @@ struct State {
 	Frame ring[kRingSize];
 	int stepsDone = 0; // number of completed physics steps in this attempt
 	bool attemptDead = false;
-	bool src[2] = {false, false}; // held jump-button sources as seen through handleButton
+	bool src[3] = {false, false, false}; // handleButton P2/P1, PlayerObject hook, and sampled button state
 	std::vector<Click> clicks;    // click intervals of this attempt (bounded, see pruneClicks)
 	Stats stats;
 
@@ -748,6 +748,7 @@ void prepareLevel(PlayLayer* layer) {
 	s.attemptDead = false;
 	s.src[0] = false;
 	s.src[1] = false;
+	s.src[2] = false;
 	s.clicks.clear();
 	for (Frame& f : s.ring) f = Frame{};
 }
@@ -760,6 +761,7 @@ void onLevelReady(PlayLayer* layer) {
 	s.attemptDead = false;
 	s.src[0] = false;
 	s.src[1] = false;
+	s.src[2] = false;
 	s.clicks.clear();
 	for (Frame& f : s.ring) f = Frame{};
 	captureFrame(layer, 0);
@@ -802,6 +804,7 @@ void onResetLevel(PlayLayer* layer) {
 	s.attemptDead = false;
 	s.src[0] = false;
 	s.src[1] = false;
+	s.src[2] = false;
 	s.clicks.clear();
 	for (Frame& f : s.ring) f = Frame{};
 	captureFrame(layer, 0);
@@ -827,9 +830,9 @@ void onButton(GJBaseGameLayer* layer, bool down, int button, bool isPlayer1) {
 	if (button != 1) return; // only the jump button
 
 	const int src = isPlayer1 ? 1 : 0;
-	const bool before = s.src[0] || s.src[1];
+	const bool before = s.src[0] || s.src[1] || s.src[2];
 	s.src[src] = down;
-	const bool after = s.src[0] || s.src[1];
+	const bool after = s.src[0] || s.src[1] || s.src[2];
 	if (before == after) return;
 
 	if (after) {
@@ -853,9 +856,9 @@ void onPlayerButton(PlayerObject* player, int button, bool down) {
 	// while vanilla/CBF also report the same edge through handleButton. Keep
 	// both hooks, but feed them into the same held-state edge detector so a
 	// replayed press observed by both hooks is counted only once.
-	const bool before = s.src[0] || s.src[1];
+	const bool before = s.src[0] || s.src[1] || s.src[2];
 	s.src[1] = down;
-	const bool after = s.src[0] || s.src[1];
+	const bool after = s.src[0] || s.src[1] || s.src[2];
 	if (before == after) return;
 
 	if (after) recordPress(pl);
@@ -869,6 +872,19 @@ void onPlayerUpdate(PlayerObject* player) {
 	if (!pl || player != pl->m_player1) return;
 	if (pl->m_isEditor || pl->m_isPaused || pl->m_levelEndAnimationStarted) return;
 	if (s.attemptDead || player->m_isDead) return;
+
+	// Replay bots can update PlayerObject's held-button state without routing
+	// through handleButton or pushButton. Sample the authoritative P1 state once
+	// per physics tick as a third input source; the shared edge detector below
+	// prevents duplicate counts when ordinary hooks also see the same edge.
+	const bool before = s.src[0] || s.src[1] || s.src[2];
+	s.src[2] = player->buttonDown(static_cast<PlayerButton>(1));
+	const bool after = s.src[0] || s.src[1] || s.src[2];
+	if (before != after) {
+		if (after) recordPress(pl);
+		else closeRelease();
+		pruneClicks();
+	}
 
 	++s.stepsDone;
 	++s.dbgSteps;
