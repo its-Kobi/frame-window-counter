@@ -839,11 +839,18 @@ void onPlayerButton(PlayerObject* player, int button, bool down) {
 	if (!pl || player != pl->m_player1) return;
 	++s.dbgPushButtons;
 	if (button != 1) return;
-	if (down) {
-		recordPress(pl);
-	} else {
-		closeRelease();
-	}
+
+	// Eclipse's replay bot and some input paths reach PlayerObject directly,
+	// while vanilla/CBF also report the same edge through handleButton. Keep
+	// both hooks, but feed them into the same held-state edge detector so a
+	// replayed press observed by both hooks is counted only once.
+	const bool before = s.src[0] || s.src[1];
+	s.src[1] = down;
+	const bool after = s.src[0] || s.src[1];
+	if (before == after) return;
+
+	if (after) recordPress(pl);
+	else closeRelease();
 	pruneClicks();
 }
 
